@@ -1,10 +1,21 @@
-# ETAP and SEPT: Event-based Point Tracking
+# SEPT: Selective Event Evidence and Persistent Temporal Priors for Event-Based Point Tracking
 
-This repository contains [ETAP: Event-based Tracking of Any Point](https://arxiv.org/pdf/2412.00133) (CVPR 2025 Highlight) and the SEPT extension, with EventKubric data generation, training, and evaluation code. SEPT is the public name of the model previously called GGCT during development. SEPT augments ETAP with learned event-importance weighting and a marginalized sliding-window prior. The two architectures use separate checkpoints.
+This repository provides the code for **Selective Event Evidence and Persistent Temporal Priors for Event-Based Point Tracking** by **Xiaokai Song, Zhang Li, Kun Wang, Yibin Ye, Leqi Liu, and Xichao Teng**. Read the [SEPT manuscript](docs/main.pdf). SEPT is an event-only point tracker built on the [ETAP architecture](https://arxiv.org/pdf/2412.00133).
 
-Original ETAP authors: [Friedhelm Hamann](https://friedhelmhamann.github.io/), [Daniel Gehrig](https://danielgehrig18.github.io/), [Filbert Febryanto](https://github.com/filbert14), [Kostas Daniilidis](https://www.cis.upenn.edu/~kostas/), and [Guillermo Gallego](http://www.guillermogallego.es/). See the [paper](https://arxiv.org/pdf/2412.00133), [poster](docs/etap_cvpr25_poster.pdf), and [video](https://youtu.be/LaeA9WJ7ptc).
+<p align="center"><img src="docs/fig1.png" alt="SEPT motivation: selective event evidence and persistent temporal priors" width="900"></p>
 
-![ETAP examples](docs/thumbnail.png)
+## Method at a glance
+
+Sparse, motion-dependent event activity can make point correspondence unreliable, while short tracking windows can discard useful trajectory history. SEPT addresses these two challenges with complementary components:
+
+- **Task-Adaptive Event Evidence Modulation (TEEM)** learns bounded spatial, temporal, and channel-wise event weights from point-tracking supervision before feature extraction.
+- **Persistent Trajectory Prior (PTP)** carries a compact, visibility-aware trajectory constraint across overlapping windows by marginalizing expired states with a Schur complement.
+
+SEPT is trained on synthetic EventKubric data. The manuscript evaluates tracking-any-point and feature-tracking performance on EventKubric, EVIMO2, EC, EDS, and M3ED. See the manuscript for the experimental protocol and results; the repository also retains the original ETAP evaluation paths for E2D2 and PennAviary.
+
+<p align="center"><img src="docs/fig2.png" alt="SEPT architecture with TEEM and PTP" width="900"></p>
+
+The [motivation figure](docs/fig1.png), [architecture diagram](docs/fig2.png), and [EventKubric examples](docs/fig4.png) are the figures accompanying the SEPT manuscript.
 
 ## Included workflows
 
@@ -56,6 +67,10 @@ Use `--model etap --checkpoint weights/checkpoint_etap.pt` for ETAP.
 Arrange data under `data/eds`, `data/ec`, `data/evimo2`, `data/event_kubric/train`, `data/event_kubric/test`, `data/e2d2`, `data/penn_aviary`, and `data/m3ed`. The [original ETAP dataset collection](https://drive.google.com/drive/folders/1Mprj-vOiTP5IgXE9iuu4-4bazcZUswpp?usp=drive_link) provides evaluation samples. Each EventKubric training sample needs `annotations.npy` and `event_representations/event_stack_v1.h5`.
 
 Dataset sources from the original ETAP evaluation protocol: [EDS](https://rpg.ifi.uzh.ch/eds.html) (the four listed sequences in the original paper), [EC](https://rpg.ifi.uzh.ch/davis_data.html) (download the Text ZIP sequences), and [EVIMO2](https://better-flow.github.io/evimo/download_evimo_2.html) (Motion Segmentation/Object Recognition, samsung_mono NPZ). ETAP evaluation tracks and EDS calibration are retained in `config/misc/`; EVIMO2 sample selection is in `config/misc/evimo2/val_samples.csv`. The original ETAP collection supplies EventKubric test, E2D2, PennAviary, and precomputed EVIMO2 tracks. [M3ED downloads](https://m3ed.io/download/) are separate. Keep each dataset's downloaded directory structure inside the roots above.
+
+The [EventKubric examples](docs/fig4.png) from the SEPT manuscript show rendered scenes alongside their event representations and annotated point tracks.
+
+<p align="center"><img src="docs/fig4.png" alt="Synthetic EventKubric scenes and event-based point trajectories" width="900"></p>
 
 Follow [the EventKubric generation guide](data_pipeline/README.md) to render, annotate, and convert synthetic samples. The two preprocessing profiles keep generated training samples and downloaded test samples separate:
 
@@ -124,24 +139,55 @@ python scripts/prepare_event_representations.py --dataset m3ed --config config/e
 torchrun --standalone --nproc_per_node=1 scripts/finetune_real_geometry_ddp.py --real_root data/m3ed --pretrained weights/checkpoint_sept.pt --output_dir outputs/sept_m3ed --use-event-weighting --use-marginalized-prior
 ~~~
 
-See [the M3ED static tracking protocol](docs/m3ed_static_tracking.md) for geometry, labeling, video, and FA/EFA details.
+M3ED static-point ground truth is generated from depth and pose, then reviewed by a human before evaluation. The online configuration uses two-second windows with 51 timestamps; FA and EFA summarize tracking lifetime across 1–31-pixel thresholds. Use the same reviewed windows and event representation for both ETAP and SEPT.
 
-## Testing, attribution, and license
+## Testing
 
 ~~~bash
 pip install pytest
 python -m pytest -q tests
 ~~~
 
-Kubric and Vid2E source retained under `data_pipeline/` carries its own licenses. The root [LICENSE](LICENSE) remains CC BY-NC 4.0. Preserve original ETAP and third-party attributions. We thank [CoTracker](https://github.com/facebookresearch/co-tracker), [TAP-Vid](https://github.com/google-deepmind/tapnet/tree/main/tapnet/tapvid), and [DDFT](https://github.com/uzh-rpg/deep_ev_tracker).
+## Acknowledgements and provenance
+
+SEPT builds on **ETAP: Event-based Tracking of Any Point** by Friedhelm Hamann, Daniel Gehrig, Filbert Febryanto, Kostas Daniilidis, and Guillermo Gallego ([CVPR 2025 paper](https://openaccess.thecvf.com/content/CVPR2025/html/Hamann_ETAP_Event-based_Tracking_of_Any_Point_CVPR_2025_paper.html), [original code](https://github.com/tub-rip/ETAP)). We thank the ETAP authors for making their event-only tracker and evaluation pipeline available.
+
+Synthetic EventKubric data generation uses [Kubric: A Scalable Dataset Generator](https://openaccess.thecvf.com/content/CVPR2022/papers/Greff_Kubric_A_Scalable_Dataset_Generator_CVPR_2022_paper.pdf) and [Video to Events: Recycling Video Datasets for Event Cameras (VID2E)](https://openaccess.thecvf.com/content_CVPR_2020/html/Gehrig_Video_to_Events_Recycling_Video_Datasets_for_Event_Cameras_CVPR_2020_paper.html). The tracking implementation also adapts components from [CoTracker](https://github.com/facebookresearch/co-tracker); evaluation draws on [TAP-Vid](https://github.com/google-deepmind/tapnet/tree/main/tapnet/tapvid) and [DDFT](https://github.com/uzh-rpg/deep_ev_tracker). We thank the authors and dataset providers of EDS, EC, EVIMO2, E2D2, PennAviary, and M3ED.
+
+The bundled Kubric and VID2E source has separate licenses; see [third-party notices](THIRD_PARTY_NOTICES.md). The original ETAP authors' attribution and the source copyright headers remain in place.
+
+## Citation
+
+If this repository or the SEPT model is useful in your work, please cite the SEPT manuscript. Its PDF is included at [docs/main.pdf](docs/main.pdf); no venue or DOI is claimed here.
 
 ~~~bibtex
-@InProceedings{Hamann25cvpr,
-  author={Friedhelm Hamann and Daniel Gehrig and Filbert Febryanto and Kostas Daniilidis and Guillermo Gallego},
-  title={{ETAP}: Event-based Tracking of Any Point},
-  booktitle={{IEEE/CVF} Conf. Computer Vision and Pattern Recognition ({CVPR})},
-  year=2025,
+@misc{Song_SEPT,
+  author = {Xiaokai Song and Zhang Li and Kun Wang and Yibin Ye and Leqi Liu and Xichao Teng},
+  title = {Selective Event Evidence and Persistent Temporal Priors for Event-Based Point Tracking},
+  note = {Manuscript available in the SEPT repository}
 }
 ~~~
 
-Additional ETAP resources: [research page](https://sites.google.com/view/guillermogallego/research/event-based-vision), [event-vision survey](http://rpg.ifi.uzh.ch/docs/EventVisionSurvey.pdf), and [resource list](https://github.com/uzh-rpg/event-based_vision_resources).
+Please also cite the underlying ETAP paper and, when using the synthetic event-generation pipeline, the VID2E paper:
+
+~~~bibtex
+@inproceedings{Hamann_2025_CVPR,
+  author = {Hamann, Friedhelm and Gehrig, Daniel and Febryanto, Filbert and Daniilidis, Kostas and Gallego, Guillermo},
+  title = {ETAP: Event-based Tracking of Any Point},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition},
+  year = {2025},
+  pages = {27186--27196}
+}
+
+@inproceedings{Gehrig_2020_CVPR,
+  author = {Gehrig, Daniel and Gehrig, Mathias and Hidalgo-Carrio, Javier and Scaramuzza, Davide},
+  title = {Video to Events: Recycling Video Datasets for Event Cameras},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition},
+  year = {2020},
+  pages = {3586--3595}
+}
+~~~
+
+## License
+
+The repository's root [LICENSE](LICENSE) remains CC BY-NC 4.0. Bundled third-party components retain their own licenses. Check the individual files and [third-party notices](THIRD_PARTY_NOTICES.md) before reuse.
