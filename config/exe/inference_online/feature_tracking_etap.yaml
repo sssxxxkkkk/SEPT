@@ -1,0 +1,14 @@
+common:
+  exp_name: feature_tracking_eds_ec
+  checkpoint: weights/checkpoint_etap.pt
+  output_dir: output/inference_etap
+data:
+  data_root: data
+  dataset_name: feature_tracking_online
+  preprocessed_name: event_stack_v1
+model:
+  num_in_channels: 10
+  stride: 4
+  window_len: 8
+  num_virtual_tracks: 64
+  type: etap

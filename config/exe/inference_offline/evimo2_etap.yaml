@@ -1,0 +1,17 @@
+common:
+  height: 480
+  width: 640
+  exp_name: evimo2
+  checkpoint: weights/checkpoint_etap.pt
+  output_dir: output/inference_etap
+model:
+  num_in_channels: 10
+  stride: 4
+  window_len: 8
+  num_virtual_tracks: 64
+  type: etap
+data:
+  data_root: data/evimo2
+  dataset_name: evimo2
+  preprocessed_name: event_stack_v1
+  metadata_path: config/misc/evimo2/val_samples.csv

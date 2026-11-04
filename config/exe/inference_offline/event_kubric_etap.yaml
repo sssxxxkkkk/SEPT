@@ -1,0 +1,18 @@
+common:
+  height: 512
+  width: 512
+  exp_name: event_kubric
+  checkpoint: weights/checkpoint_etap.pt
+  output_dir: output/inference_etap
+model:
+  num_in_channels: 10
+  stride: 4
+  window_len: 8
+  num_virtual_tracks: 64
+  type: etap
+data:
+  data_root: data/event_kubric/test
+  dataset_name: event_kubric
+  preprocessed_name: event_stack_v1
+  seq_len: 24
+  traj_per_sample: 500

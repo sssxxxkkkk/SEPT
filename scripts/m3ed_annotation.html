@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M3ED 静态环境特征点标注</title>
+<style>
+body{margin:20px auto;padding:0 16px;max-width:1100px;background:#141921;color:#e6edf3;font:15px system-ui,sans-serif}
+h1{font-size:23px}p{line-height:1.6}button,input,select{font:inherit;padding:6px;margin:3px;background:#263344;color:#fff;border:1px solid #617189;border-radius:4px}
+button{cursor:pointer}button:hover{background:#38506c}button:disabled{opacity:.5;cursor:wait}label{display:inline-block;margin:4px}
+canvas{width:100%;height:auto;background:black;border:1px solid #718096;touch-action:none;cursor:crosshair}
+.row{margin:10px 0}#status{white-space:pre-wrap;color:#f8d477;min-height:24px}#slider{width:70%}#trackList{min-width:200px}
+#details,#historyDetails{color:#a8d3ff}#historyDetails{margin:4px 0 8px}kbd{border:1px solid #7a899d;padding:1px 5px;border-radius:3px}small{color:#bec9d6}
+</style>
+<h1>M3ED · 两秒静态环境特征点标注</h1>
+<p>跟踪<strong>相对世界静止的环境点</strong>（建筑、路面、树干等）。相机运动会使这些点在图像中移动；请排除行人、行驶车辆上的点。
+直接在事件相机平面标注，不使用灰度相机的点坐标替代事件坐标。</p>
+<div class="row"><label>序列 <select id="sample"></select></label>
+<button id="save">保存草稿</button><button id="finalize">检查并导出真值</button>
+<label><input id="noStatic" type="checkbox">已检查，没有可靠的静态环境点</label></div>
+<div class="row"><label>对象 ID <input id="objectId" value="static_landmark_1" size="18"></label>
+<button id="newTrack">手动新增特征点（第 0 帧）</button>
+<select id="trackList"></select><button id="remove">删除选中轨迹</button>
+<label><input id="static" type="checkbox">确认选中点相对世界静止</label></div>
+<div id="details"></div><div id="historyDetails"></div><canvas id="canvas" width="640" height="360"></canvas>
+<div class="row"><button id="prev">← 前一帧</button><button id="next">后一帧 →</button>
+<button id="play" title="按标注时间戳实时播放">播放 / 暂停</button><input id="slider" type="range" min="0" max="50" value="0"></div>
+<div class="row"><button id="propose">从当前点用深度/位姿生成轨迹</button>
+<label><input id="occluded" type="checkbox">选中点不可见 / 遮挡 [O]</label>
+<button id="review">确认当前帧位置和可见性 [R]</button>
+<button id="nextUnchecked">下一未确认帧 [U]</button></div>
+<p><small>每幅图最多 128 个点（含手动新增），标注间隔 40 ms（25 Hz），两秒含首尾共 51 帧。
+审核图按配置的固定事件数累积为单色灰度帧；上方显示该帧的时间戳和真实累积时长。模型输入使用同样的事件数量。初始轨迹直接由深度和位姿真值投影生成，不使用 LK。
+请确认静态环境点，删除独立运动物体上的点。点击或拖动可修正选中点；绿点已确认，黄圈待确认，红色叉表示人工标记不可见。
+点出画后保留整条轨迹并自动记为不可见，重新入画后恢复可见；相机后方的点没有有效二维坐标。
+在画面内无法看见的点可用 O 标记遮挡。R 确认当前帧的位置和不可见状态，U 找未确认帧，←/→ 切帧，空格播放。
+新增点须在第 0 帧点击定位。全部静态点及逐帧位置/可见性审核后才可导出。草稿自动保存。</small></p>
+<div id="status" role="status"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), canvas=$('canvas'), ctx=canvas.getContext('2d');
+let sampleId='', meta=null, labels=null, frame=0, selected=null, picture=null, timer=null, dirty=false, loading=false, dragging=false, imageToken=0, busy=false;
+function status(message){$('status').textContent=message;}
+async function api(url,body){
+  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||response.statusText);
+  return result;
+}
+function chosen(){return labels&&labels.tracks.find(t=>t.id===selected);}
+function markDirty(){dirty=true;}
+function inside(p){return Boolean(p&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&p[0]>=0&&p[0]<meta.width&&p[1]>=0&&p[1]<meta.height);}
+function refreshTracks(){
+  const dropdown=$('trackList');dropdown.replaceChildren();
+  if(!labels)return;
+  for(const t of labels.tracks){const option=document.createElement('option');option.value=t.id;option.textContent='#'+t.id+' / '+t.object_id;dropdown.append(option);}
+  if(!labels.tracks.some(t=>t.id===selected))selected=labels.tracks.length?labels.tracks[0].id:null;
+  dropdown.value=selected===null?'':String(selected);
+  const t=chosen();$('static').checked=Boolean(t&&t.static_confirmed);
+  if(t)$('objectId').value=t.object_id;
+  $('noStatic').checked=Boolean(labels.no_static_points);draw();
+}
+function draw(){
+  ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);if(picture)ctx.drawImage(picture,0,0);
+  if(!meta||!labels)return;
+  let reviewed=0,total=0,hidden=0;
+  const current=chosen();$('occluded').checked=Boolean(current&&current.occluded[frame]);
+  for(const t of labels.tracks){
+    total+=t.reviewed.length;reviewed+=t.reviewed.filter(Boolean).length;
+    if(t.occluded[frame])hidden++;
+    const point=t.points[frame];if(!inside(point))continue;
+    ctx.strokeStyle=t.id===selected?'#5dceff':'#64778f';ctx.lineWidth=1;
+    ctx.beginPath();let connected=false;
+    for(let i=Math.max(0,frame-12);i<=frame;i++){const p=t.points[i];if(!p){connected=false;continue;}if(connected)ctx.lineTo(p[0],p[1]);else{ctx.moveTo(p[0],p[1]);connected=true;}}ctx.stroke();
+    ctx.beginPath();ctx.arc(point[0],point[1],t.id===selected?5:3.5,0,Math.PI*2);
+    ctx.strokeStyle=t.occluded[frame]?'#ff7474':t.reviewed[frame]?'#4ffa90':'#ffcf55';ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=2;
+    if(t.occluded[frame]){ctx.moveTo(point[0]-5,point[1]-5);ctx.lineTo(point[0]+5,point[1]+5);ctx.moveTo(point[0]-5,point[1]+5);ctx.lineTo(point[0]+5,point[1]-5);ctx.stroke();}else if(t.reviewed[frame])ctx.fill();else ctx.stroke();
+    ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(String(t.id),point[0]+7,point[1]-5);
+  }
+  const local=(meta.timestamps_us[frame]-meta.timestamps_us[0])/1e6;
+  const interval=meta.timestamps_us.length>1?(meta.timestamps_us[1]-meta.timestamps_us[0])/1000:0;
+  const temporal=['fixed_event_count','event_time_accumulation'].includes(meta.display_mode);
+  const exposure=temporal?(meta.display_num_events||meta.num_events).toLocaleString()+' events':meta.display_mode==='short_time_exposure'?meta.display_ms+' ms 曝光':'旧版';
+  $('details').textContent=sampleId+' | 帧 '+frame+'/'+(meta.timestamps_us.length-1)+' | 间隔 '+interval.toFixed(1)+' ms | 相对 '+local.toFixed(3)+'s，原始 '+(meta.timestamps_us[frame]/1e6).toFixed(6)+'s | 点 '+labels.tracks.length+'/128 | 当前不可见 '+hidden+' | 已确认 '+reviewed+'/'+total+' | '+exposure;
+  $('historyDetails').textContent=temporal?'本帧事件累积：'+(meta.display_history_start_us[frame]/1e6).toFixed(6)+'s → '+(meta.timestamps_us[frame]/1e6).toFixed(6)+'s；实际历时 '+(meta.display_history_duration_us[frame]/1000).toFixed(3)+' ms（'+(meta.display_history_duration_us[frame]/1e6).toFixed(3)+' s）。':'旧版短曝光审核图；重新运行 prepare 可更新为固定事件数单色累积图。';
+}
+async function saveDraft(){if(!labels||!dirty)return;await api('/api/save',{id:sampleId,annotations:labels});dirty=false;status('草稿已保存。');}
+async function showFrame(index){
+  if(!meta)return;frame=Math.max(0,Math.min(meta.timestamps_us.length-1,index));$('slider').value=frame;
+  const token=++imageToken, image=new Image();loading=true;picture=null;draw();
+  image.src='/frame?id='+encodeURIComponent(sampleId)+'&index='+frame;
+  await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('图像读取失败'));});
+  if(token!==imageToken)return;picture=image;loading=false;draw();
+}
+async function loadSample(id){
+  stopPlayback();await saveDraft();const result=await api('/api/sample?id='+encodeURIComponent(id));
+  sampleId=id;meta=result.metadata;labels=result.annotations;dirty=false;selected=null;
+  canvas.width=meta.width;canvas.height=meta.height;$('slider').max=meta.timestamps_us.length-1;
+  refreshTracks();await showFrame(0);status('固定事件数时间累积图用于审核；上方显示每帧真实累积时长。深度/位姿生成静态场景轨迹；出画自动标记不可见，请人工审核。');
+}
+function stopPlayback(){if(timer!==null){clearInterval(timer);timer=null;}}
+async function act(fn){if(busy)return;busy=true;stopPlayback();const controls=document.querySelectorAll('button,input,select');for(const control of controls)control.disabled=true;try{await fn();}catch(e){status('错误：'+e.message);}finally{busy=false;for(const control of controls)control.disabled=false;}}
+function nextUnchecked(){
+  if(!labels.tracks.length){status('还没有轨迹。');return;}
+  for(let k=1;k<=meta.timestamps_us.length;k++){const i=(frame+k)%meta.timestamps_us.length;if(labels.tracks.some(t=>!t.reviewed[i]))return showFrame(i);}
+  status('所有帧均已确认。');
+}
+function updatePoint(event){
+  if(loading||busy||timer!==null)return;const t=chosen();if(!t)return;
+  const box=canvas.getBoundingClientRect(), x=(event.clientX-box.left)*canvas.width/box.width, y=(event.clientY-box.top)*canvas.height/box.height;
+  if(x<0||x>=meta.width||y<0||y>=meta.height)return;
+  t.points[frame]=[x,y];t.occluded[frame]=false;t.reviewed[frame]=true;
+  // Moving an anchor makes subsequent automatic positions require another review.
+  for(let i=frame+1;i<t.reviewed.length;i++)t.reviewed[i]=false;
+  markDirty();draw();
+}
+canvas.addEventListener('pointerdown',event=>{dragging=true;canvas.setPointerCapture(event.pointerId);updatePoint(event);});
+canvas.addEventListener('pointermove',event=>{if(dragging)updatePoint(event);});
+canvas.addEventListener('pointerup',()=>{dragging=false;act(saveDraft);});
+$('sample').addEventListener('change',()=>act(()=>loadSample($('sample').value)));
+$('trackList').addEventListener('change',()=>{selected=Number($('trackList').value);refreshTracks();});
+$('newTrack').onclick=()=>act(async()=>{
+  if(labels.tracks.length>=128)throw new Error('每幅图最多 128 个点，请先删除不需要的轨迹。');
+  if(frame!==0)throw new Error('请回到第 0 帧新建点。');
+  if(!$('objectId').value.trim())throw new Error('请填写对象 ID。');
+  const id=labels.tracks.reduce((maximum,t)=>Math.max(maximum,t.id),-1)+1;
+  labels.tracks.push({id,object_id:$('objectId').value.trim(),static_confirmed:false,occluded:Array(meta.timestamps_us.length).fill(true),points:Array(meta.timestamps_us.length).fill(null),reviewed:Array(meta.timestamps_us.length).fill(false)});
+  labels.no_static_points=false;selected=id;markDirty();refreshTracks();status('在画面上点击静态环境中的可辨认特征点。');
+});
+$('remove').onclick=()=>act(async()=>{if(selected===null)return;labels.tracks=labels.tracks.filter(t=>t.id!==selected);markDirty();refreshTracks();await saveDraft();});
+$('objectId').onchange=()=>{const t=chosen();if(t&&$('objectId').value.trim()){t.object_id=$('objectId').value.trim();markDirty();refreshTracks();}};
+$('static').onchange=()=>{const t=chosen();if(t){t.static_confirmed=$('static').checked;markDirty();}};
+$('occluded').onchange=()=>{const t=chosen();if(!t)return;if(!$('occluded').checked&&!inside(t.points[frame])){$('occluded').checked=true;status('点出画或没有坐标时必须标记为不可见。');return;}t.occluded[frame]=$('occluded').checked;t.reviewed[frame]=false;markDirty();draw();};
+$('noStatic').onchange=()=>{if(labels.tracks.length){$('noStatic').checked=false;status('先删除全部轨迹，才能标记没有可靠静态点。');return;}labels.no_static_points=$('noStatic').checked;markDirty();};
+$('save').onclick=()=>act(saveDraft);
+$('finalize').onclick=()=>act(async()=>{const result=await api('/api/finalize',{id:sampleId,annotations:labels});dirty=false;status(result.status==='exported'?'真值已导出：'+result.path:'此窗口没有可靠静态点，将不参与评测。');});
+$('prev').onclick=()=>act(async()=>{await saveDraft();await showFrame(frame-1);});
+$('next').onclick=()=>act(async()=>{await saveDraft();await showFrame(frame+1);});
+$('slider').onchange=()=>act(async()=>{await saveDraft();await showFrame(Number($('slider').value));});
+$('propose').onclick=()=>act(async()=>{
+  const t=chosen();if(!t)throw new Error('请先新增或选择一个点。');status('正在根据深度和位姿投影……');
+  const proposal=await api('/api/propose',{id:sampleId,annotations:labels,track_id:t.id,frame});
+  labels.tracks[labels.tracks.findIndex(row=>row.id===t.id)]=proposal;markDirty();refreshTracks();await saveDraft();
+  status('几何轨迹已保存，已确认的位置及不可见状态保留；请审核其余静态点位置。');
+});
+$('review').onclick=()=>act(async()=>{
+  if(loading||!picture)throw new Error('等待当前图像加载完成。');
+  if(!labels.tracks.length)throw new Error('还没有轨迹。');
+  if(labels.tracks.some(t=>!t.occluded[frame]&&!inside(t.points[frame])))throw new Error('可见点缺少有效画内位置，请修正或标记遮挡。');
+  if(frame===0&&labels.tracks.some(t=>t.occluded[0]||!inside(t.points[0])))throw new Error('第 0 帧的查询点必须可见并已定位。');
+  for(const t of labels.tracks)t.reviewed[frame]=true;markDirty();draw();await saveDraft();
+});
+$('nextUnchecked').onclick=()=>act(async()=>{await saveDraft();await nextUnchecked();});
+$('play').onclick=async()=>{
+  if(busy)return;if(timer!==null){stopPlayback();return;}
+  try{await saveDraft();}catch(e){status(e.message);return;}
+  const firstFrame=frame, started=performance.now(), origin=meta.timestamps_us[firstFrame];
+  timer=setInterval(()=>{
+    if(loading)return;
+    const due=origin+(performance.now()-started)*1000;
+    let target=firstFrame;
+    while(target+1<meta.timestamps_us.length&&meta.timestamps_us[target+1]<=due)target++;
+    if(target!==frame)showFrame(target).catch(e=>{stopPlayback();status(e.message);});
+    if(target===meta.timestamps_us.length-1)stopPlayback();
+  },16);
+};
+window.addEventListener('keydown',event=>{
+  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))return;
+  const buttons={ArrowLeft:'prev',ArrowRight:'next',r:'review',R:'review',u:'nextUnchecked',U:'nextUnchecked',o:'occluded',O:'occluded',' ':'play'};
+  if(buttons[event.key]){event.preventDefault();$(buttons[event.key]).click();}
+});
+window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
+setInterval(()=>{if(dirty&&!busy&&!dragging)act(saveDraft);},5000);
+act(async()=>{const names=await api('/api/sequences');for(const name of names){const o=document.createElement('option');o.value=name;o.textContent=name;$('sample').append(o);}if(names.length)await loadSample(names[0]);else status('没有待标注窗口，请先运行 prepare。');});
+</script>
+</html>

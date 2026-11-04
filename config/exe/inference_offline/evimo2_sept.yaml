@@ -1,0 +1,40 @@
+common:
+  height: 480
+  width: 640
+  exp_name: evimo2
+  checkpoint: weights/checkpoint_sept.pt
+  output_dir: output/inference_sept
+model:
+  num_in_channels: 10
+  stride: 4
+  window_len: 8
+  num_virtual_tracks: 64
+  type: sept
+  model_resolution:
+  - 480
+  - 640
+  use_event_weighting: true
+  event_weight_hidden: 8
+  event_weight_downsample: 4
+  event_weight_strength: 1.0
+  event_weight_normalize: true
+  use_marginalized_prior: true
+  marginal_obs_weight: 1.0
+  marginal_smooth_weight: 1.0
+  marginal_update_weight: 0.25
+  marginal_confidence_floor: 0.1
+  marginal_detach_state: true
+  marginal_velocity_init: true
+  marginal_velocity_clip: 4.0
+  marginal_feature_memory: false
+data:
+  data_root: data/evimo2
+  dataset_name: evimo2
+  preprocessed_name: event_stack_v1
+  metadata_path: config/misc/evimo2/val_samples.csv
+inference:
+  iters: 4
+  visibility_threshold: 0.8
+  visualize_event_weights: true
+  event_weight_frame_stride: 8
+  event_weight_max_frames: 0

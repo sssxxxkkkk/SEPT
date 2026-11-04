@@ -1,0 +1,100 @@
+# Separate evaluation/annotation path. Existing finetuning files are untouched.
+common:
+  dataset_path: data/m3ed
+  m3ed_task: static_tracking
+  m3ed_camera_sides: [left]  # Set [left, right] to annotate both independently.
+  m3ed_require_geometry: true  # Skip recordings missing matching data/depth/pose files.
+  height: 360
+  width: 640
+  m3ed_resize_mode: letterbox
+  m3ed_rect_alpha: 0.0
+  m3ed_rect_balance: 0.0
+  m3ed_rect_fov_scale: 1.0
+  m3ed_tracking_duration_s: 2.0
+  m3ed_tracking_fps: 25.0  # 51 frames including both endpoints: exactly 2 seconds.
+  # Annotation previews show the same num_events as model history in grayscale;
+  # the actual duration of each preview is stored in metadata.
+  m3ed_tracking_directory: tracking_annotations_static_2s_v2
+  m3ed_tracking_report: output/m3ed_tracking_static_2s_v2/prepare_report.json
+  # null selects a sustained-motion window after the startup transient.
+  m3ed_tracking_start_s: null
+  # Preserve the previous starts except for the three scenes identified by review.
+  m3ed_tracking_starts_s:
+    car_urban_day_city_hall: 190.0
+    car_urban_day_penno_small_loop: 9.732761
+    car_urban_night_penno_big_loop: 59.362491
+    car_urban_night_penno_small_loop: 26.811389
+    falcon_forest_road_1: 39.0
+    falcon_indoor_flight_1: 10.566125
+    falcon_indoor_flight_2: 8.737513
+    falcon_indoor_flight_3: 11.161934
+    falcon_outdoor_day_fast_flight_1: 40.0
+    falcon_outdoor_day_fast_flight_2: 118.0
+    falcon_outdoor_night_high_beams: 54.0
+    falcon_outdoor_night_penno_parking_1: 48.001754
+    falcon_outdoor_night_penno_parking_2: 91.649634
+  m3ed_motion_translation_speed_mps: 0.20
+  m3ed_motion_angular_speed_dps: 5.0
+  m3ed_motion_consecutive_frames: 5
+  m3ed_motion_smooth_frames: 3
+  m3ed_motion_lead_in_s: 0.0
+  m3ed_motion_warmup_s: 5.0  # Wait at least 5s after sustained motion begins.
+  m3ed_motion_min_sequence_fraction: 0.15
+  m3ed_motion_min_starts_s: {}
+  m3ed_motion_search_step_s: 0.5
+  m3ed_motion_max_candidates: 128  # Depth checks; pose-only rejects do not consume this.
+  m3ed_motion_max_angular_speed_dps: 30.0
+  m3ed_motion_max_speed_cv: 0.70
+  # The check uses each candidate's actual 400k-event history duration.
+  m3ed_motion_max_preview_displacement_px: 12.0
+  # Also require scene displacement at the OUTPUT resolution, not just pose velocity.
+  m3ed_motion_probe_s: 0.3
+  m3ed_motion_min_probe_displacement_px: 4.0
+  m3ed_motion_min_window_displacement_px: 20.0
+  m3ed_motion_min_window_moving_fraction: 0.70
+  m3ed_motion_min_depth_points: 64
+  m3ed_geometry_max_depth_gap_s: 0.15
+  m3ed_geometry_depth_radius: 1
+  m3ed_geometry_depth_spread_m: 0.20
+  m3ed_geometry_depth_spread_relative: 0.05
+  m3ed_min_depth: 0.1
+  m3ed_max_depth: 200.0
+  m3ed_auto_num_points: 128  # Hard limit 128, including manually added tracks.
+  m3ed_auto_corner_quality: 0.001
+  m3ed_auto_corner_min_distance: 8.0
+  m3ed_auto_corner_block_size: 5
+  m3ed_auto_min_relative_corner_strength: 0.005  # Reject very weak corners.
+  m3ed_auto_grid_rows: 4
+  m3ed_auto_grid_cols: 8  # Round-robin among 32 image regions.
+  m3ed_auto_max_points_per_cell: 4  # No tree/edge tile can dominate the labels.
+  m3ed_auto_temporal_support_radius_px: 3
+  m3ed_auto_temporal_support_min_intensity: 15
+  m3ed_auto_min_temporal_support_by_sequence:
+    car_urban_day_city_hall: 0.25
+    falcon_outdoor_day_fast_flight_1: 0.25
+    falcon_outdoor_day_fast_flight_2: 0.25
+    falcon_outdoor_night_high_beams: 0.5
+  # Rectified event-image regions. Exclude roads/headlights and the tree canopy.
+  # Each rectangle is [left, top, right, bottom] in normalized image coordinates.
+  m3ed_auto_regions:
+    car_urban_day_city_hall:
+      - [0.0, 0.02, 0.30, 0.20]
+      - [0.30, 0.02, 1.0, 0.50]
+    falcon_outdoor_day_fast_flight_1:
+      - [0.0, 0.35, 0.50, 1.0]
+      - [0.76, 0.35, 1.0, 1.0]
+      - [0.50, 0.84, 0.76, 1.0]
+    falcon_outdoor_day_fast_flight_2: [[0.05, 0.25, 0.95, 0.95]]
+    falcon_outdoor_night_high_beams: [[0.0, 0.22, 1.0, 1.0]]
+  # Corners are unprojected with depth, then reprojected with interpolated GT poses.
+  # Track static scene points; out-of-view samples remain on the track as occluded.
+  num_events: 400000
+  save_prefix: static_2s_v2
+  # sequences: [car_urban_day_city_hall]
+
+event_representation:
+  representation_name: event_stack
+  num_stacks: 10
+  interpolation: bilinear
+  channel_overlap: true
+  centered_channels: false

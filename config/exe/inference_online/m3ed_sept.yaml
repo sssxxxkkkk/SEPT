@@ -1,0 +1,71 @@
+common:
+  exp_name: m3ed
+  checkpoint: weights/checkpoint_sept.pt
+  output_dir: output/inference_sept
+model:
+  type: sept
+  num_in_channels: 10
+  stride: 4
+  window_len: 8
+  model_resolution:
+  - 512
+  - 512
+  use_event_weighting: true
+  event_weight_hidden: 8
+  event_weight_downsample: 4
+  event_weight_strength: 1.0
+  event_weight_normalize: true
+  use_marginalized_prior: true
+  marginal_obs_weight: 1.0
+  marginal_smooth_weight: 1.0
+  marginal_update_weight: 0.25
+  marginal_confidence_floor: 0.1
+  marginal_detach_state: true
+  marginal_velocity_init: true
+  marginal_velocity_clip: 4.0
+  marginal_feature_memory: false
+data:
+  dataset_name: m3ed_tracking
+  data_root: data/m3ed
+  tracking_directory: tracking_annotations_static_2s_v2
+  camera_sides:
+  - left
+  preprocessed_name: event_stack_static_2s_v2
+inference:
+  iters: 4
+  visibility_threshold: 0.8
+  precision: bf16
+  save_video: true
+  feature_age_threshold_px: 5.0
+  efa_thresholds_px:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  - 10
+  - 11
+  - 12
+  - 13
+  - 14
+  - 15
+  - 16
+  - 17
+  - 18
+  - 19
+  - 20
+  - 21
+  - 22
+  - 23
+  - 24
+  - 25
+  - 26
+  - 27
+  - 28
+  - 29
+  - 30
+  - 31

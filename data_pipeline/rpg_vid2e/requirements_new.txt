@@ -1,0 +1,41 @@
+# Core scientific stack
+numpy>=1.23,<2.0
+scipy>=1.10,<1.12
+matplotlib>=3.7,<3.9
+Pillow>=9.5
+imageio>=2.31
+opencv-python>=4.8
+scikit-image>=0.21,<0.23
+scikit-video==1.1.11
+PyWavelets>=1.4
+tifffile>=2023.7.10
+networkx>=3.0
+natsort>=8.4
+tqdm>=4.65
+
+# Video / media
+mediapy>=1.1.6
+
+# TensorFlow stack
+tensorflow==2.15.1
+tensorflow-addons==0.21.0
+tensorflow-datasets>=4.9,<4.10
+gin-config>=0.5.0
+
+# Apache Beam / Arrow stack
+apache-beam>=2.64.0
+pyarrow>=11,<17
+fastavro>=1.7
+orjson>=3.8
+hdfs>=2.7.0
+pymongo>=4.3
+
+# Utility
+requests>=2.28
+python-dateutil>=2.8
+pytz>=2023.3
+packaging>=23.0
+parameterized>=0.9
+promise>=2.3
+docopt>=0.6.2
+future>=0.18.3

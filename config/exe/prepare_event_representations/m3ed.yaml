@@ -1,0 +1,77 @@
+# M3ED preprocessing for weakly supervised SEPT fine-tuning.
+#
+# Important:
+# - 400000 events / 10 stacks / bilinear / channel_overlap=true matches the
+#   official ETAP EventKubric preprocessing configuration.
+# - Query points are event-only Shi-Tomasi corners.
+# - Training H5 files contain no depth-derived trajectory/visibility labels.
+# - Depth + pose pseudo-GT is written to separate *_gt.h5 files and opened
+#   only by validation in finetune_real_geometry_ddp.py.
+
+common:
+  dataset_path: data/m3ed
+
+  # Keep the event representation definition aligned with ETAP/EventKubric.
+  num_events: 400000
+  sequence_length: 24
+  save_prefix: v1
+
+  # Recommended first experiment:
+  # preserve M3ED aspect ratio and place it into the same 512x512 canvas used
+  # by synthetic EventKubric. This avoids anisotropic stretch.
+  height: 360
+  width: 640
+  m3ed_resize_mode: letterbox   # native | stretch | letterbox
+
+  # left/right become two virtual samples, but split remains by physical seq.
+  m3ed_camera_sides: [left, right]
+
+  # Use every M3ED depth/pose timestamp by default.
+  m3ed_frame_stride: 1
+  m3ed_window_stride: 24
+
+  # Event-only query selection.
+  m3ed_num_queries: 512
+  m3ed_corner_quality: 0.01
+  m3ed_corner_min_distance: 8
+  m3ed_corner_block_size: 5
+  m3ed_corner_border: 8
+  m3ed_corner_activity_percentile: 50
+
+  # Rectification parameters.
+  m3ed_rect_alpha: 0.0
+  m3ed_rect_balance: 0.0
+  m3ed_rect_fov_scale: 1.0
+
+  # Validation-only rigid-scene GT generation.
+  m3ed_min_depth: 0.1
+  m3ed_max_depth: 200.0
+  m3ed_gt_raw_depth_stride: 1
+  m3ed_gt_depth_radius: 2
+  # relaxed depth
+  m3ed_occlusion_tolerance_m: 0.30
+  m3ed_occlusion_relative_tolerance: 0.05
+
+    # query
+  m3ed_corner_depth_filter: true
+
+  # query birth
+  m3ed_query_birth:
+    - 0
+    - 8
+    - 16
+
+  # overwrite
+  m3ed_force_rebuild: true
+
+  # Optional: explicitly restrict preprocessing to these sequence folders.
+  # sequences:
+  #   - car_urban_day_city_hall
+  #   - car_urban_day_penno_big_loop
+
+event_representation:
+  representation_name: event_stack
+  num_stacks: 10
+  interpolation: bilinear
+  channel_overlap: true
+  centered_channels: false
